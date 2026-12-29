@@ -24,6 +24,8 @@ jobs:
           gh release download v0.2.1 --repo ahmed1medhat/supaweb-desktop-releases --pattern desktop-0.2.1-runner-source.zip
           $hash = (Get-FileHash desktop-0.2.1-runner-source.zip -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne "1cce8e11b21eccb95328f00b3bae2b2ebd4622be68506dc46a6cf045b22fadc4") { throw "Source hash mismatch" }
+          gh api --method PATCH repos/ahmed1medhat/supaweb-desktop-releases/releases/502480482 -f name="SupaWeb Desktop 0.2.1" --jq .id
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Expand-Archive desktop-0.2.1-runner-source.zip pyside-desktop
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
@@ -65,7 +67,7 @@ jobs:
           python -B packaging/build_windows.py --output "$env:RUNNER_TEMP\supaweb-release" --browsers "$env:RUNNER_TEMP\supaweb-browsers"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ !inputs.publish }}
+        if: always()
         with:
           name: supaweb-windows-release
           path: ${{ runner.temp }}/supaweb-release/artifacts/*
@@ -77,6 +79,7 @@ jobs:
         run: |
           $helper = Get-Content packaging/publish_shared_release.py -Raw
           $helper = $helper.Replace(" else:raise RuntimeError('Existing uploaded asset requires review')", " elif asset['name'] != 'desktop-0.2.1-runner-source.zip':raise RuntimeError('Existing uploaded asset requires review')")
+          $helper = $helper.Replace("api+'/tags/v0.2.1'", "api+'/502480482'")
           Set-Content packaging/publish_shared_release.py $helper
           python -B packaging/publish_shared_release.py --artifacts "$env:RUNNER_TEMP\supaweb-release\artifacts"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
