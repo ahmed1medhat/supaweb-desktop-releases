@@ -1,0 +1,40 @@
+name: Publish retained Desktop 0.2.1 installer
+on: workflow_dispatch
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download previously tested Windows artifacts
+        run: gh run download 52544416959 --repo ahmed1medhat/supaweb-desktop-releases --name supaweb-windows-release --dir artifacts
+      - name: Publish verified installer
+        run: |
+          python3 - <<'PY'
+          import os,json,hashlib,time,requests
+          from pathlib import Path
+          root=Path('artifacts'); manifest=root/'release-manifest.json'; m=json.loads(manifest.read_text());m['files']=[x for x in m['files'] if x['name'].endswith('setup.exe')]; assert len(m['files'])==1
+          manifest.write_text(json.dumps(m,indent=2));(root/'SHA256SUMS.txt').write_text(''.join(x['sha256']+'  '+x['name']+'\n' for x in m['files']))
+          s=requests.Session();s.headers.update({'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'});api='https://api.github.com/repos/ahmed1medhat/supaweb-desktop-releases/releases/502480482'
+          for name in [m['files'][0]['name'],'release-manifest.json','SHA256SUMS.txt']:
+           p=root/name;digest='sha256:'+hashlib.file_digest(p.open('rb'),'sha256').hexdigest()
+           for attempt in range(3):
+            r=s.get(api,timeout=30);r.raise_for_status();d=r.json();assert d['draft']
+            existing=next((x for x in d['assets'] if x['name']==name),None)
+            if existing and existing.get('digest')==digest and existing['size']==p.stat().st_size:break
+            if existing:r=s.delete(existing['url'],timeout=30);r.raise_for_status()
+            with p.open('rb') as f:r=s.post(d['upload_url'].split('{')[0],params={'name':name},headers={'Content-Type':'application/octet-stream'},data=f,timeout=600)
+            if r.ok:
+             a=r.json();assert a['digest']==digest and a['size']==p.stat().st_size;break
+            print('Upload status',r.status_code,'attempt',attempt+1,flush=True);time.sleep(5)
+           else:raise RuntimeError('Upload failed after checked retries')
+           print('Verified:',name,flush=True)
+          r=s.get(api,timeout=30);r.raise_for_status()
+          for a in r.json()['assets']:
+           if a['name'].endswith('portable.zip') and a.get('state')=='starter':rr=s.delete(a['url'],timeout=30);rr.raise_for_status()
+          notes='Shared Supabase entitlements; integrated login; Pro, Scale and Agency access checked against the current server entitlement. Existing reports preserved. Unsigned: no publisher certificate/private key was configured.'
+          r=s.patch(api,json={'draft':False,'make_latest':'true','body':notes},timeout=30);r.raise_for_status();print('Published',r.json()['html_url'],flush=True)
+          PY
